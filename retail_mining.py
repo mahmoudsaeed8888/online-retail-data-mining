@@ -20,6 +20,7 @@ Sections
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -84,8 +85,8 @@ def load_raw(source) -> pd.DataFrame:
                             "CustomerID": "Customer ID"})
     missing = [c for c in RAW_COLUMNS if c not in df.columns]
     if missing:
-        raise ValueError(f"The file is missing required columns: {missing}. "
-                         f"Expected: {RAW_COLUMNS}")
+        raise ValueError(f"The file is missing required columns {missing}. "
+                         f"Columns found: {list(df.columns)[:12]}")
     df = df[RAW_COLUMNS].copy()
     df["InvoiceDate"] = pd.to_datetime(df["InvoiceDate"], errors="coerce")
     df["Customer ID"] = pd.to_numeric(df["Customer ID"], errors="coerce").astype("Int64")
@@ -110,6 +111,68 @@ def load_default(data_dir="data") -> pd.DataFrame:
         raw.to_csv(csv, index=False)
         return raw
     raise FileNotFoundError(f"Put online_retail_II.xlsx (UCI) or online_retail_II.csv in {d.resolve()}")
+
+
+def read_basket_rows(content: bytes) -> list[list[str]]:
+    """Parse a basket file: one transaction per row, items separated by commas,
+    no header (e.g. Kaggle 'Market_Basket_Optimisation.csv')."""
+    import csv
+    import io
+    text = content.decode("utf-8-sig", errors="replace")
+    rows = []
+    for row in csv.reader(io.StringIO(text)):
+        items = list(dict.fromkeys(c.strip() for c in row if c and c.strip()))
+        if items:
+            rows.append(items)
+    return rows
+
+
+def looks_like_baskets(rows: list[list[str]]) -> bool:
+    """Mostly text items, enough transactions and items to mine."""
+    cells = [c for r in rows[:2000] for c in r]
+    if len(rows) < 10 or len({c for r in rows for c in r}) < 2 or not cells:
+        return False
+    numeric = sum(1 for c in cells if re.fullmatch(r"[-+]?[\d.,/:\s]+", c)) / len(cells)
+    return numeric < 0.2
+
+
+def baskets_to_onehot(rows: list[list[str]]) -> pd.DataFrame:
+    """One-hot basket table (transactions x items, True/False)."""
+    items = sorted({c for r in rows for c in r})
+    pos = {it: j for j, it in enumerate(items)}
+    m = np.zeros((len(rows), len(items)), dtype=bool)
+    for i, r in enumerate(rows):
+        m[i, [pos[c] for c in r]] = True
+    return pd.DataFrame(m, columns=items, index=pd.RangeIndex(1, len(rows) + 1, name="Transaction"))
+
+
+def load_any(content: bytes, name: str = "upload.csv"):
+    """Load an uploaded file.
+
+    Returns ``("transactions", raw_df)`` for the Online Retail schema, or
+    ``("baskets", onehot_df)`` for a basket file (one transaction per row).
+    Basket files only contain items, so only association rules apply to them."""
+    import csv
+    import gzip
+    import io
+    if content[:2] == b"\x1f\x8b":              # gzip-compressed CSV
+        content = gzip.decompress(content)
+        name = name[:-3] if name.lower().endswith(".gz") else name
+    buf = io.BytesIO(content)
+    buf.name = name
+    try:
+        return "transactions", load_raw(buf)
+    except ValueError as schema_error:
+        if name.lower().endswith((".xlsx", ".xls")):
+            raise
+        try:
+            rows = read_basket_rows(content)
+        except csv.Error:
+            rows = []
+        if looks_like_baskets(rows):
+            return "baskets", baskets_to_onehot(rows)
+        raise ValueError(f"{schema_error}. It is also not a basket file "
+                         "(one transaction per row, items separated by commas).") from None
 
 
 # ---------------------------------------------------------------------------

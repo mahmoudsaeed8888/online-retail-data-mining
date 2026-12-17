@@ -141,6 +141,20 @@ def top_products_bar(df: pd.DataFrame, n: int = 10, by: str = "Quantity"):
     return fig
 
 
+def top_items_bar(counts: pd.Series, n: int = 15, total: int | None = None):
+    """Most frequent items of a basket file (counts = transactions per item)."""
+    t = counts.nlargest(n).sort_values()
+    fig, ax = _fig(9, 0.36 * len(t) + 1)
+    ax.barh(t.index, t.values, color=SERIES[0], height=0.6)
+    for i, v in enumerate(t.values):
+        share = f"  ({v / total:.1%})" if total else ""
+        ax.text(v, i, f" {v:,}{share}", va="center", fontsize=8, color=TEXT)
+    ax.set_xlim(0, t.max() * 1.2)
+    ax.set_title(f"Top {len(t)} items by number of transactions")
+    ax.grid(axis="y", visible=False)
+    return fig
+
+
 def class_counts_bar(y: pd.Series, labels=("Active (0)", "Churned (1)"), title="Class counts"):
     c = y.astype(int).value_counts().sort_index()
     fig, ax = _fig(4.5, 3.4)

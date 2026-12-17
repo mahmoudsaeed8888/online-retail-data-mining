@@ -60,15 +60,15 @@ source = st.sidebar.radio("1 · Data", ["Default dataset (Online Retail II)", "U
 
 data_id, loader = None, None
 if source.startswith("Default"):
-    data_id, loader = "default", load_default
+    data_id, loader = "default", lambda: ("transactions", load_default())
 else:
-    up = st.sidebar.file_uploader("CSV with columns: Invoice, StockCode, Description, Quantity, "
-                                  "InvoiceDate, Price, Customer ID, Country", type=["csv"])
+    up = st.sidebar.file_uploader("CSV with columns Invoice, StockCode, Description, Quantity, "
+                                  "InvoiceDate, Price, Customer ID, Country – or a basket file "
+                                  "(one transaction per row, items separated by commas)", type=["csv", "gz"])
     if up is not None:
         content = up.getvalue()
         data_id = hashlib.md5(content).hexdigest()
-        up.seek(0)
-        loader = lambda: rm.load_raw(up)
+        loader = lambda: rm.load_any(content, up.name)
 
 page = st.sidebar.radio("2 · Analysis", ["📊 Data overview", "🚨 Outlier detection",
                                          "🧩 Clustering", "🛍️ Association rules",
@@ -80,24 +80,104 @@ if data_id is None:
     st.info("⬅ Upload a CSV file in the sidebar, or switch to the default dataset.")
     st.stop()
 
+def result_slot(name):
+    """Results survive reruns, but are dropped when the dataset changes."""
+    return f"{data_id}:{name}"
+
+
+def show_rules(res, label):
+    """Shared output of the association-rules pages."""
+    c = st.columns(3)
+    c[0].metric("Baskets × products", f"{res['bsk'][0]:,} × {res['bsk'][1]:,}")
+    c[1].metric("Frequent itemsets", f"{len(res['itemsets']):,}")
+    c[2].metric("Rules", f"{len(res['rules']):,}")
+    if res["rules"].empty:
+        st.warning("No rules found – lower min_support or min_confidence.")
+    else:
+        fr = rm.format_rules(res["rules"])
+        st.subheader(f"Rules for {label} (sorted by lift)")
+        st.dataframe(fr, width="stretch", hide_index=True)
+        download(fr, f"rules_{label.replace(' ', '_')}.csv")
+        by = st.radio("Top rules by", ["lift", "confidence", "support"], horizontal=True)
+        show(rp.rules_bar(fr, 10, by))
+        a, _ = st.columns([3, 2])
+        with a:
+            show(rp.support_confidence_scatter(res["rules"]))
+    with st.expander("Frequent itemsets"):
+        its = res["itemsets"]
+        if not its.empty:
+            its = its.assign(itemsets=its["itemsets"].apply(lambda s: ", ".join(sorted(s))))
+        st.dataframe(its, width="stretch", hide_index=True)
+
+
+def basket_app(bsk: pd.DataFrame):
+    """Pages for a basket file: items per transaction only, so Apriori is the analysis that applies."""
+    st.sidebar.success(f"Basket file: {len(bsk):,} transactions × {bsk.shape[1]:,} items")
+    if page.startswith("📊"):
+        st.title("📊 Data overview – basket file")
+        sizes = bsk.sum(axis=1)
+        c = st.columns(4)
+        c[0].metric("Transactions", f"{len(bsk):,}")
+        c[1].metric("Different items", f"{bsk.shape[1]:,}")
+        c[2].metric("Avg items per basket", f"{sizes.mean():.2f}")
+        c[3].metric("Largest basket", f"{sizes.max():,}")
+        st.info("This file lists only the items in each transaction (no quantity, price, customer or date), "
+                "so the analysis that applies is **🛍️ Association rules**.")
+        show(rp.top_items_bar(bsk.sum(), 15, total=len(bsk)))
+        st.markdown("**First transactions**")
+        cols = bsk.columns.to_numpy()
+        st.dataframe(pd.DataFrame({"Items": [", ".join(cols[r]) for r in bsk.head(20).to_numpy()]},
+                                  index=bsk.index[:20]), width="stretch")
+    elif page.startswith("🛍️"):
+        st.title("🛍️ Association rules – products bought together (Apriori)")
+        with st.form("basket_rules_form"):
+            a, b, c, d = st.columns(4)
+            min_support = a.slider("min_support", 0.001, 0.30, 0.01, 0.001, format="%.3f")
+            min_conf = b.slider("min_confidence", 0.05, 1.0, 0.2, 0.05)
+            min_lift = c.slider("min_lift", 1.0, 20.0, 1.0, 0.5)
+            max_len = d.slider("Max items per itemset", 2, 4, 3)
+            run = st.form_submit_button("▶ Run", type="primary")
+        if run:
+            floor = 0.005 if bsk.shape[1] > 500 else 0.001
+            if min_support < floor:
+                st.warning(f"Many different items: min_support below {floor} can take a very long time. Using {floor}.")
+                min_support = floor
+            with st.spinner("Running Apriori…"):
+                itemsets, rules = rm.run_apriori(bsk, min_support, min_conf, min_lift, max_len)
+            st.session_state[result_slot("brules")] = dict(bsk=bsk.shape, itemsets=itemsets, rules=rules)
+        res = st.session_state.get(result_slot("brules"))
+        if res:
+            show_rules(res, "this file")
+    else:
+        st.title(page)
+        st.warning("This file lists only the items in each transaction – it has no quantity, price, customer "
+                   "or date, so this analysis cannot run on it. Open **🛍️ Association rules** for this file, "
+                   "or switch to the default dataset to use every page.")
+
+
 try:
-    with st.spinner("Loading and cleaning the data (first time only)…"):
-        raw = memo(data_id, "raw", loader)
+    with st.spinner("Loading the data (first time only)…"):
+        kind, raw = memo(data_id, "raw", loader)
+except Exception as e:  # show a friendly message instead of a stack trace
+    st.error(f"Could not load this file: {e}")
+    st.stop()
+
+if kind == "baskets":
+    basket_app(raw)
+    st.stop()
+
+try:
+    with st.spinner("Cleaning the data (first time only)…"):
         df, clean_log = memo(data_id, "clean", lambda: rm.clean_transactions(raw))
         feat = memo(data_id, "features",
                     lambda: rm.impute_customer_features(rm.customer_features(df)))
-except Exception as e:  # show a friendly message instead of a stack trace
-    st.error(f"Could not load this file: {e}")
+except Exception as e:
+    st.error(f"Could not process this file: {e}")
     st.stop()
 
 if feat.empty:
     st.error("No rows with a Customer ID were found after cleaning - customer analyses are not possible.")
     st.stop()
-
-
-def result_slot(name):
-    """Results survive reruns, but are dropped when the dataset changes."""
-    return f"{data_id}:{name}"
 
 
 # ---------------------------------------------------------------------------
@@ -275,25 +355,7 @@ elif page.startswith("🛍️"):
 
     res = st.session_state.get(result_slot("rules"))
     if res:
-        c = st.columns(3)
-        c[0].metric("Baskets × products", f"{res['bsk'][0]:,} × {res['bsk'][1]:,}")
-        c[1].metric("Frequent itemsets", f"{len(res['itemsets']):,}")
-        c[2].metric("Rules", f"{len(res['rules']):,}")
-        if res["rules"].empty:
-            st.warning("No rules found – lower min_support or min_confidence.")
-        else:
-            fr = rm.format_rules(res["rules"])
-            st.subheader(f"Rules for {res['country']} (sorted by lift)")
-            st.dataframe(fr, width="stretch", hide_index=True)
-            download(fr, f"rules_{res['country']}.csv")
-            by = st.radio("Top rules by", ["lift", "confidence", "support"], horizontal=True)
-            show(rp.rules_bar(fr, 10, by))
-            a, _ = st.columns([3, 2])
-            with a:
-                show(rp.support_confidence_scatter(res["rules"]))
-        with st.expander("Frequent itemsets"):
-            its = res["itemsets"].assign(itemsets=res["itemsets"]["itemsets"].apply(lambda s: ", ".join(sorted(s))))
-            st.dataframe(its, width="stretch", hide_index=True)
+        show_rules(res, res["country"])
 
 # ---------------------------------------------------------------------------
 # Page: classification

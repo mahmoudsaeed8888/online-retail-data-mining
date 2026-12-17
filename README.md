@@ -52,6 +52,9 @@ jupyter notebook analysis.ipynb
 1. **Data** – keep *Default dataset* (one click) or upload your own CSV with the columns
    `Invoice, StockCode, Description, Quantity, InvoiceDate, Price, Customer ID, Country`
    (the Kaggle names `InvoiceNo, UnitPrice, CustomerID` are also accepted).
+   A **basket file** is also accepted: one transaction per row, items separated by commas, no header
+   (e.g. Kaggle *Market_Basket_Optimisation.csv*). It only lists items, so only the overview and
+   **Association rules** pages run on it. A gzip-compressed `.csv.gz` works too.
 2. **Analysis** – pick a page, set the parameters, press **▶ Run**:
 
 | Page | Methods | Parameters | Output | Evaluation |
