@@ -1,5 +1,7 @@
 # Online Retail II – Data Mining Project
 
+**Live app:** <https://online-retail-data-mining.streamlit.app>
+
 Customer and basket analytics for a UK online gift-ware retailer (1.07 M transactions, Dec 2009 – Dec 2011), covering **all four topics**: outlier detection, clustering, association rules and classification.
 
 ## Project structure
