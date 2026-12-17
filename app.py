@@ -25,14 +25,25 @@ st.set_page_config(page_title="Online Retail II â€“ Data Mining", page_icon="ðŸ›
 # ---------------------------------------------------------------------------
 # Data loading & caching (one cache entry per dataset id)
 # ---------------------------------------------------------------------------
-@st.cache_resource
-def _store() -> dict:
+def _code_version() -> str:
+    """Fingerprint of the code that builds the cached objects."""
+    here = Path(__file__).parent
+    h = hashlib.md5()
+    for f in ("app.py", "retail_mining.py"):
+        h.update((here / f).read_bytes())
+    return h.hexdigest()
+
+
+@st.cache_resource(max_entries=1)
+def _store(version: str) -> dict:
+    # One store per code version: after an update, objects cached by the old
+    # code (possibly with another shape) are dropped instead of being reused.
     return {}
 
 
 def memo(data_id: str, name: str, fn):
     """Compute ``fn()`` once per (dataset, name) and reuse it across reruns."""
-    s = _store()
+    s = _store(_code_version())
     key = (data_id, name)
     if key not in s:
         s[key] = fn()
