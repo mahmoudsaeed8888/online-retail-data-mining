@@ -1,0 +1,7 @@
+scaling,method,SSE,cluster sizes
+none,K-means,111082071170.5339,"[5764, 65, 8, 2]"
+none,Hierarchical,121084337215.37672,"[5742, 80, 15, 2]"
+standard,K-means,5089.851917619228,"[3824, 1975, 36, 4]"
+standard,Hierarchical,5723.553080600017,"[3882, 1665, 277, 15]"
+log + standard,K-means,4881.218434742104,"[1963, 1448, 1249, 1179]"
+log + standard,Hierarchical,5888.074853455802,"[2699, 1476, 1388, 276]"

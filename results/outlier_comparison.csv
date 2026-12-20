@@ -1,0 +1,4 @@
+method,outliers,percent
+Std (mean ± 3σ),192,3.29
+IQR (k = 1.5),1046,17.91
+"Z-Score (|z| > 3, log)",120,2.06

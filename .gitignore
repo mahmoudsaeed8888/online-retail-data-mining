@@ -1,0 +1,6 @@
+__pycache__/
+.ipynb_checkpoints/
+.claude/
+*.zip
+data/online_retail_II.csv
+data/online_retail_II.xlsx
