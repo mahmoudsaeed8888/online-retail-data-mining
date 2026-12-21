@@ -1,7 +1,7 @@
 """
 make_report.py - builds Data_Mining_Report.pdf (report Sections 1-4).
 
-Fill in the cover details below, then run:   python make_report.py
+Edit the student names below, then run:   python make_report.py
 Requires: reportlab, fonttools (pip install reportlab fonttools)
 Run analysis.ipynb first: the report reads figures/ and results/.
 """
@@ -26,11 +26,8 @@ from reportlab.platypus import (BaseDocTemplate, CondPageBreak, Frame, Image, Ke
 from reportlab.platypus.tableofcontents import TableOfContents
 
 # ---- Cover details (edit these) ---------------------------------------------
-STUDENT_NAME = "________________________"
-STUDENT_ID = "________________________"
-INSTRUCTOR = "________________________"
+STUDENTS = ["محمود سعيد العزب", "ياسين عادل محمد", "مريم اسامه محمد"]
 COURSE = "Data Mining"
-DATE = "December 2026"
 
 ROOT = Path(__file__).parent
 FIG, RES = ROOT / "figures", ROOT / "results"
@@ -84,7 +81,7 @@ class ReportDoc(BaseDocTemplate):
         super().__init__(str(path), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
                          topMargin=2.2 * cm, bottomMargin=2 * cm,
                          title="Online Retail II - Data Mining Project Report",
-                         author=STUDENT_NAME.strip("_ ") or "Student")
+                         author=", ".join(STUDENTS))
         frame = Frame(self.leftMargin, self.bottomMargin, self.width, self.height, id="f")
         self.addPageTemplates([PageTemplate("cover", [frame]),
                                PageTemplate("normal", [frame], onPage=self._decorate)])
@@ -201,7 +198,25 @@ def figure_pair(a, b, caption):
     keep([t, Paragraph(f"<b>Figure {_fig_no[0]}.</b> {caption}", S["caption"])])
 
 
+def strip_arabic_comments(text):
+    """Drop Arabic comments (Consolas has no Arabic glyphs); the code itself is kept."""
+    import io, re, tokenize
+    lines = text.splitlines(keepends=True)
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, SyntaxError):
+        return text
+    for t in reversed(toks):
+        if t.type == tokenize.COMMENT and re.search("[\u0600-\u06FF]", t.string):
+            r, c = t.start[0] - 1, t.start[1]
+            lines[r] = lines[r][:c].rstrip() + "\n"
+    out = [l for l, orig in zip(lines, text.splitlines(keepends=True))
+           if l.strip() or not orig.strip()]
+    return "".join(out)
+
+
 def code_block(text):
+    text = strip_arabic_comments(text)
     # Replace characters Consolas cannot draw (emoji used as GUI icons) with a blank
     text = "".join(ch if ord(ch) in CODE_GLYPHS or ch in "\n\t" else "" for ch in text)
     text = text.replace("\t", "    ")
@@ -217,15 +232,19 @@ P("Customer &amp; Basket Analytics with Data Mining", "subtitle")
 story.append(Spacer(1, 0.6 * cm))
 P("Outlier Detection · Clustering · Association Rules · Classification", "subtitle")
 story.append(Spacer(1, 3 * cm))
-cover = [["Course", COURSE], ["Student name", STUDENT_NAME], ["Student ID", STUDENT_ID],
-         ["Instructor", INSTRUCTOR], ["Date", DATE]]
+def ar(text):
+    """Shape Arabic letters and order them right-to-left for ReportLab."""
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+    return get_display(arabic_reshaper.reshape(text))
+
+
+cover = [["Course", COURSE]] + [[f"Student {i}", ar(n)] for i, n in enumerate(STUDENTS, 1)]
 ct = Table([[Paragraph(f"<b>{a}</b>", S["body"]), Paragraph(b, S["body"])] for a, b in cover],
            colWidths=[4 * cm, 9 * cm], hAlign="CENTER")
 ct.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#e6e6e6")),
                         ("TOPPADDING", (0, 0), (-1, -1), 6)]))
 story.append(ct)
-story.append(Spacer(1, 3 * cm))
-P("Dataset: Online Retail II, UCI Machine Learning Repository (id 502), CC BY 4.0", "caption")
 story.append(NextPageTemplate("normal"))
 story.append(PageBreak())
 
